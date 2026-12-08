@@ -1,318 +1,117 @@
-import { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Share, ActivityIndicator } from 'react-native';
-import { useRouter } from 'expo-router';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
+import { Redirect, useRouter } from 'expo-router';
 import { COLORS, SPACING, FONT_SIZE, BORDER_RADIUS } from '@/constants/theme';
 import { Button } from '@/components/ui/button';
-import { ScoreCard } from '@/components/ui/score-card';
+import { CATEGORIES } from '@/constants/questions';
 import { useAssessmentStore } from '@/store/assessment-store';
-import { getScoreLabel, getScoreColor } from '@/lib/scoring';
-import { analyzeGutHealth } from '@/lib/ai-analysis';
-import { saveAssessmentResult } from '@/lib/supabase';
-import { useUserStore } from '@/store/user-store';
+import { categoryScores, getScoreColor, getScoreLabel, getShortAdvice } from '@/lib/scoring';
 
 export default function ResultScreen() {
   const router = useRouter();
-  const { result, setAiAnalysis, clearAssessment } = useAssessmentStore();
-  const { isLoggedIn } = useUserStore();
-  const [isLoadingAI, setIsLoadingAI] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
+  const { result, customer, sendStatus, send } = useAssessmentStore();
 
-  useEffect(() => {
-    if (result) {
-      saveResultToSupabase();
-      if (isLoggedIn) {
-        fetchAIAnalysis();
-      }
-    }
-  }, [result, isLoggedIn]);
+  if (!result) return <Redirect href="/" />;
 
-  const saveResultToSupabase = async () => {
-    if (!result) return;
-    setIsSaving(true);
-    try {
-      await saveAssessmentResult({
-        gut_health_index: result.gutHealthIndex,
-        fiber_score: result.fiberScore,
-        microbiome_score: result.microbiomeScore,
-        nutritional_risk_index: result.nutritionalRiskIndex,
-        overall_score: result.overallScore,
-        answers: result.answers.map(a => a.value),
-        ai_analysis: result.aiAnalysis,
-      });
-    } catch (error) {
-      console.error('Failed to save result:', error);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const fetchAIAnalysis = async () => {
-    if (!result) return;
-    setIsLoadingAI(true);
-    try {
-      const analysis = await analyzeGutHealth({
-        gutHealthIndex: result.gutHealthIndex,
-        fiberScore: result.fiberScore,
-        microbiomeScore: result.microbiomeScore,
-        nutritionalRiskIndex: result.nutritionalRiskIndex,
-        overallScore: result.overallScore,
-      });
-      setAiAnalysis(analysis);
-    } catch (error) {
-      console.error('AI analysis failed:', error);
-      setAiAnalysis('Không thể phân tích AI lúc này. Vui lòng thử lại sau.');
-    } finally {
-      setIsLoadingAI(false);
-    }
-  };
-
-  const handleShare = async () => {
-    if (!result) return;
-    try {
-      await Share.share({
-        message: `Gutscore của tôi: ${result.overallScore}/100\n${getScoreLabel(result.overallScore)}\n\nPhân tích:\n${result.aiAnalysis || 'Đang tải...'}`,
-        title: 'Kết quả Gutscore',
-      });
-    } catch (error) {
-      console.error('Share failed:', error);
-    }
-  };
-
-  const handleRetake = () => {
-    clearAssessment();
-    router.push('/assessment');
-  };
-
-  if (!result) {
-    return (
-      <View style={styles.container}>
-        <Text style={styles.errorText}>Không tìm thấy kết quả</Text>
-        <Button title="Làm lại" onPress={handleRetake} />
-      </View>
-    );
-  }
+  const scores = categoryScores(result);
+  const advice = getShortAdvice(result);
+  const color = getScoreColor(result.overallScore);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Kết quả đánh giá</Text>
-        <Text style={styles.date}>
-          {new Date(result.createdAt).toLocaleDateString('vi-VN', {
-            day: '2-digit',
-            month: 'long',
-            year: 'numeric',
-          })}
-        </Text>
-        {isSaving && (
-          <View style={styles.savingIndicator}>
-            <ActivityIndicator size="small" color={COLORS.primary} />
-            <Text style={styles.savingText}>Đang lưu...</Text>
-          </View>
-        )}
-      </View>
+      <Text style={styles.greeting}>Kết quả của {customer.fullName.trim()}</Text>
 
       <View style={styles.overallCard}>
         <Text style={styles.overallLabel}>Điểm sức khỏe đường ruột</Text>
-        <Text style={[styles.overallScore, { color: getScoreColor(result.overallScore) }]}>
+        <Text style={[styles.overallScore, { color }]}>
           {result.overallScore}
+          <Text style={styles.overallMax}>/100</Text>
         </Text>
-        <Text style={styles.overallMax}>/100</Text>
-        <Text style={[styles.overallStatus, { color: getScoreColor(result.overallScore) }]}>
-          {getScoreLabel(result.overallScore)}
-        </Text>
+        <Text style={[styles.overallStatus, { color }]}>{getScoreLabel(result.overallScore)}</Text>
       </View>
 
-      <View style={styles.scoresGrid}>
-        <ScoreCard label="Sức khỏe ruột" score={result.gutHealthIndex} color={getScoreColor(result.gutHealthIndex)} />
-        <ScoreCard label="Chất xơ" score={result.fiberScore} color={getScoreColor(result.fiberScore)} />
-        <ScoreCard label="Vi khuẩn" score={result.microbiomeScore} color={getScoreColor(result.microbiomeScore)} />
-        <ScoreCard label="Nguy cơ dinh dưỡng" score={result.nutritionalRiskIndex} color={getScoreColor(result.nutritionalRiskIndex)} />
-      </View>
-
-      <View style={styles.aiSection}>
-        <Text style={styles.sectionTitle}>Doctor Phan Anh Tuấn Phân Tích</Text>
-        {!isLoggedIn ? (
-          <View style={styles.paywallContainer}>
-            <Text style={styles.paywallTitle}>🔒 Độc quyền Premium</Text>
-            <Text style={styles.paywallText}>
-              Bản phân tích chuyên sâu chi tiết 29 chỉ số cùng phác đồ dinh dưỡng phục hồi từ Doctor Phan Anh Tuấn chỉ dành riêng cho hội viên Premium đã kích hoạt.
-            </Text>
-            <View style={styles.paywallButtons}>
-              <Button
-                title="Đăng nhập mở khóa"
-                onPress={() => router.push('/login')}
-                style={styles.paywallBtn}
-              />
-              <Button
-                title="Đăng ký gói (79.000đ/tháng)"
-                onPress={() => router.push('/subscription')}
-                variant="outline"
-                style={styles.paywallOutlineBtn}
-              />
+      <View style={styles.card}>
+        {CATEGORIES.map((c) => (
+          <View key={c.key} style={styles.barRow}>
+            <View style={styles.barLabelRow}>
+              <Text style={styles.barLabel}>{c.title}</Text>
+              <Text style={[styles.barValue, { color: getScoreColor(scores[c.key]) }]}>{scores[c.key]}</Text>
+            </View>
+            <View style={styles.track}>
+              <View style={[styles.fill, { width: `${scores[c.key]}%`, backgroundColor: getScoreColor(scores[c.key]) }]} />
             </View>
           </View>
-        ) : isLoadingAI ? (
-          <View style={styles.loadingContainer}>
+        ))}
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Lời khuyên dành cho bạn</Text>
+        {advice.map((a, i) => (
+          <Text key={i} style={styles.advice}>
+            • {a}
+          </Text>
+        ))}
+      </View>
+
+      <View style={[styles.card, styles.statusCard]}>
+        {sendStatus === 'sending' || sendStatus === 'idle' ? (
+          <View style={styles.statusRow}>
             <ActivityIndicator color={COLORS.primary} />
-            <Text style={styles.loadingText}>Doctor Phan Anh Tuấn đang phân tích...</Text>
+            <Text style={styles.statusText}>Đang gửi kết quả tới bác sĩ...</Text>
           </View>
+        ) : sendStatus === 'sent' ? (
+          <Text style={styles.statusText}>
+            ✅ Kết quả chi tiết đã được gửi tới Bác sĩ Phan Anh Tuấn và đội ngũ chuyên gia. Chúng tôi sẽ liên hệ với bạn qua Zalo/điện thoại sớm nhất.
+          </Text>
         ) : (
-          <Text style={styles.aiText}>{result.aiAnalysis || 'Doctor Phan Anh Tuấn đang tải phân tích...'}</Text>
+          <>
+            <Text style={[styles.statusText, { color: COLORS.danger }]}>
+              Chưa gửi được kết quả tới bác sĩ. Vui lòng kiểm tra mạng và bấm gửi lại.
+            </Text>
+            <Button title="Gửi lại" onPress={send} style={styles.retryBtn} />
+          </>
         )}
       </View>
 
-      <View style={styles.actions}>
-        <Button title="Chia sẻ kết quả" onPress={handleShare} variant="outline" style={styles.actionButton} />
-        <Button title="Đánh giá lại" onPress={handleRetake} style={styles.actionButton} />
-      </View>
+      <Button title="Làm lại bài đánh giá" variant="outline" onPress={() => router.replace('/')} />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  content: {
-    padding: SPACING.lg,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: SPACING.lg,
-  },
-  title: {
-    fontSize: FONT_SIZE.xl,
-    fontWeight: '600',
-    color: COLORS.text,
-    marginBottom: SPACING.xs,
-  },
-  date: {
-    fontSize: FONT_SIZE.sm,
-    color: COLORS.textSecondary,
-  },
-  savingIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: SPACING.sm,
-    gap: SPACING.xs,
-  },
-  savingText: {
-    fontSize: FONT_SIZE.sm,
-    color: COLORS.textSecondary,
-  },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  content: { padding: SPACING.md, paddingBottom: SPACING.xl },
+  greeting: { fontSize: FONT_SIZE.lg, fontWeight: '600', color: COLORS.text, textAlign: 'center', marginVertical: SPACING.sm },
   overallCard: {
     backgroundColor: COLORS.surface,
     borderRadius: BORDER_RADIUS.xl,
-    padding: SPACING.xl,
+    padding: SPACING.lg,
     alignItems: 'center',
-    marginBottom: SPACING.lg,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 5,
+    marginBottom: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  overallLabel: {
-    fontSize: FONT_SIZE.md,
-    color: COLORS.textSecondary,
-    marginBottom: SPACING.sm,
-  },
-  overallScore: {
-    fontSize: 72,
-    fontWeight: '700',
-    lineHeight: 80,
-  },
-  overallMax: {
-    fontSize: FONT_SIZE.xl,
-    color: COLORS.textSecondary,
-    marginTop: -SPACING.sm,
-  },
-  overallStatus: {
-    fontSize: FONT_SIZE.xl,
-    fontWeight: '600',
-    marginTop: SPACING.sm,
-  },
-  scoresGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginHorizontal: -SPACING.xs,
-    marginBottom: SPACING.lg,
-  },
-  aiSection: {
+  overallLabel: { fontSize: 15, color: COLORS.textSecondary },
+  overallScore: { fontSize: 64, fontWeight: '800', marginTop: SPACING.xs },
+  overallMax: { fontSize: FONT_SIZE.lg, color: COLORS.textSecondary, fontWeight: '500' },
+  overallStatus: { fontSize: FONT_SIZE.lg, fontWeight: '700' },
+  card: {
     backgroundColor: COLORS.surface,
     borderRadius: BORDER_RADIUS.lg,
-    padding: SPACING.lg,
-    marginBottom: SPACING.lg,
-  },
-  sectionTitle: {
-    fontSize: FONT_SIZE.lg,
-    fontWeight: '600',
-    color: COLORS.text,
+    padding: SPACING.md,
     marginBottom: SPACING.md,
-  },
-  loadingContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  loadingText: {
-    fontSize: FONT_SIZE.md,
-    color: COLORS.textSecondary,
-    fontStyle: 'italic',
-  },
-  aiText: {
-    fontSize: FONT_SIZE.md,
-    color: COLORS.text,
-    lineHeight: 26,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: SPACING.md,
-    marginBottom: SPACING.lg,
-  },
-  actionButton: {
-    flex: 1,
-  },
-  errorText: {
-    fontSize: FONT_SIZE.lg,
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-    marginBottom: SPACING.lg,
-  },
-  paywallContainer: {
-    backgroundColor: '#FAF7EE', // Cream/gold-ish premium background
     borderWidth: 1,
-    borderColor: '#FFD700',
-    borderRadius: BORDER_RADIUS.md,
-    padding: SPACING.lg,
-    alignItems: 'center',
-    marginTop: SPACING.xs,
+    borderColor: COLORS.border,
   },
-  paywallTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#D4AF37',
-    marginBottom: SPACING.sm,
-  },
-  paywallText: {
-    fontSize: 13,
-    color: COLORS.text,
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: SPACING.lg,
-  },
-  paywallButtons: {
-    width: '100%',
-    flexDirection: 'column',
-    gap: SPACING.sm,
-  },
-  paywallBtn: {
-    backgroundColor: '#1C1C1E',
-    borderColor: '#1C1C1E',
-    width: '100%',
-  },
-  paywallOutlineBtn: {
-    width: '100%',
-  },
+  barRow: { marginVertical: 6 },
+  barLabelRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+  barLabel: { fontSize: 14, color: COLORS.text },
+  barValue: { fontSize: 14, fontWeight: '700' },
+  track: { height: 8, backgroundColor: COLORS.border, borderRadius: 4, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 4 },
+  sectionTitle: { fontSize: FONT_SIZE.md, fontWeight: '700', color: COLORS.text, marginBottom: SPACING.sm },
+  advice: { fontSize: 15, color: COLORS.text, lineHeight: 22, marginBottom: SPACING.sm },
+  statusCard: { backgroundColor: '#F2FAF4' },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
+  statusText: { fontSize: 14, color: COLORS.text, lineHeight: 21, flexShrink: 1 },
+  retryBtn: { marginTop: SPACING.md },
 });

@@ -1,30 +1,23 @@
 import { Stack } from 'expo-router';
-import { Platform, View, StyleSheet, ViewStyle } from 'react-native';
-import { useEffect } from 'react';
-import { useUserStore } from '@/store/user-store';
+import { Platform, View, StyleSheet, useWindowDimensions } from 'react-native';
+import { COLORS } from '@/constants/theme';
 
 export default function RootLayout() {
-  const { initializeUser } = useUserStore();
-
-  useEffect(() => {
-    initializeUser();
-  }, []);
+  const { width } = useWindowDimensions();
 
   const content = (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="result" options={{ presentation: 'modal' }} />
-      <Stack.Screen name="subscription" />
-      <Stack.Screen name="login" />
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: COLORS.background } }}>
+      <Stack.Screen name="index" />
+      <Stack.Screen name="assessment" />
+      <Stack.Screen name="result" />
     </Stack>
   );
 
-  if (Platform.OS === 'web') {
+  // Trên máy tính: hiển thị trong khung điện thoại. Trên điện thoại: toàn màn hình.
+  if (Platform.OS === 'web' && width > 520) {
     return (
       <View style={styles.webContainer}>
-        <View style={styles.phoneFrame}>
-          {content}
-        </View>
+        <View style={styles.phoneFrame}>{content}</View>
       </View>
     );
   }
@@ -40,8 +33,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: '100%',
     height: '100%',
-    paddingVertical: 20,
-    paddingHorizontal: 20,
+    padding: 20,
   },
   phoneFrame: {
     width: '100%',
@@ -54,6 +46,5 @@ const styles = StyleSheet.create({
     borderWidth: 8,
     borderColor: '#1E2025',
     boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-    paddingBottom: 20,
   },
 });

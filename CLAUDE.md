@@ -4,70 +4,46 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Gutscore is a gut health assessment mobile app built with Expo SDK 55 and expo-router. It scores users' gut health (0-100) based on 29 questions across 4 categories, with AI-powered nutritional recommendations via GPT-4o.
+Gutscore is a no-login gut health assessment web app (Expo SDK 55 + expo-router, deployed on Vercel). The doctor shares one link; the client enters contact info, answers 21 questions in 4 categories, and sees an overall score (0-100) with short advice. The full answer sheet is saved to Supabase and sent to the doctor's Telegram by a Vercel serverless function. There is no AI analysis, login or premium tier.
 
 ## Common Commands
 
 ```bash
 npm install          # Install dependencies
-npx expo start       # Start development server
 npx expo start --web # Start web dev server
-npm run android      # Run on Android
-npm run ios          # Run on iOS
-npm run lint         # Run ESLint
-npx tsc --noEmit     # Type check
+npm run build        # Static web export to dist/ (used by Vercel)
+npx tsc --noEmit     # Type check (errors under example/ are pre-existing and unrelated)
 ```
 
 ## Environment Setup
 
-Copy `.env.example` to `.env` and fill in:
-- `EXPO_PUBLIC_SUPABASE_URL` - Supabase project URL
-- `EXPO_PUBLIC_SUPABASE_ANON_KEY` - Supabase anon key
-- `EXPO_PUBLIC_OPENAI_API_KEY` - OpenAI API key for GPT-4o
+Server-side only, set in Vercel > Settings > Environment Variables (see `.env.example`):
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (comma-separated ids allowed; a group id starts with -100)
+- `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+
+Run `supabase/gut_assessments.sql` once in the Supabase SQL editor to create the table (RLS on, no policies; only the service role writes).
 
 ## Architecture
 
-### App Structure (expo-router file-based routing)
-
 ```
+api/submit.ts                # Vercel function: validate, re-score, save to Supabase, send Telegram
 src/app/
-├── _layout.tsx              # Root stack layout
-├── (tabs)/                 # Tab navigation
-│   ├── _layout.tsx          # Tab bar config
-│   ├── index.tsx           # Home screen
-│   ├── assessment.tsx       # 29-question form wizard
-│   ├── history.tsx          # Assessment history from Supabase
-│   └── profile.tsx          # User profile
-├── result.tsx               # Result screen with AI analysis
-
-src/components/ui/           # Reusable UI components
-src/constants/               # Theme tokens + 29 questions
-src/lib/                     # Scoring, AI analysis, Supabase client
-src/store/                  # Zustand state management
-src/types/                  # TypeScript interfaces
+├── _layout.tsx              # Root stack (phone frame on wide web screens)
+├── index.tsx                # Welcome + client info form
+├── assessment.tsx           # 21 questions, one category per page
+└── result.tsx               # Score, short advice, send status/retry
+src/constants/questions.ts   # 21 questions + categories/weights
+src/lib/scoring.ts           # Scores, labels, short advice (shared with api/)
+src/lib/report.ts            # Telegram report formatting (shared with api/)
+src/lib/validate.ts          # Client info validation (shared with api/)
+src/store/assessment-store.ts# Zustand state
 ```
 
-### Key Libraries
-
-- **expo-router** ~55.0.14 — File-based routing
-- **zustand** — State management for assessment
-- **@supabase/supabase-js** — Database persistence
-- **openai** — GPT-4o AI analysis
-- **react-native-reanimated** 4.2.1 — Animations
-
-### Path Aliases
-
-`@/*` maps to `./src/*` — use `@/components`, `@/lib`, `@/constants`, etc.
+Files imported by `api/` must use relative imports (no `@/` alias).
 
 ## Gut Health Scoring
 
-4 sub-scores (each 0-100):
-1. **Gut Health Index** (35% weight) — bowel habits, symptoms
-2. **Fiber Score** (25% weight) — vegetable, fruit, whole grain intake
-3. **Microbiome Score** (20% weight) — fermented foods, stress, sleep
-4. **Nutritional Risk Index** (20% weight) — processed food, red meat
-
-Overall score = weighted average. Labels: ≥80 "Xuất sắc", ≥60 "Tốt", ≥40 "Trung bình", ≥20 "Yếu", <20 "Cần cải thiện"
+Each option scores 0-5 (5 = best). 4 sub-scores (0-100): Triệu chứng tiêu hóa 35% (7 questions), Chất xơ & thực vật 25% (5), Hệ vi sinh & lối sống 20% (6), Thói quen ăn uống 20% (3). Overall = weighted average. Labels: ≥80 "Xuất sắc", ≥60 "Tốt", ≥40 "Trung bình", ≥20 "Yếu", <20 "Cần cải thiện". Options with `redFlag` (blood in stool, weight loss) are flagged at the top of the Telegram message.
 
 ## Expo-Specific Notes
 
