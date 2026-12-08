@@ -1,74 +1,63 @@
 import { create } from 'zustand';
-import { AssessmentAnswer, AssessmentResult } from '@/types/assessment';
+import type { AnswerMap, CustomerInfo, ScoreResult } from '@/types/assessment';
+import { calculateScores } from '@/lib/scoring';
+import { submitAssessment } from '@/lib/submit';
+
+export type SendStatus = 'idle' | 'sending' | 'sent' | 'error';
+
+const EMPTY_CUSTOMER: CustomerInfo = {
+  fullName: '',
+  phone: '',
+  zalo: '',
+  age: '',
+  gender: '',
+  mainConcern: '',
+};
 
 interface AssessmentState {
-  currentPage: number;
-  answers: AssessmentAnswer[];
-  result: AssessmentResult | null;
-  isLoading: boolean;
-  error: string | null;
+  customer: CustomerInfo;
+  answers: AnswerMap;
+  page: number;
+  result: ScoreResult | null;
+  sendStatus: SendStatus;
 
+  setCustomer: (c: Partial<CustomerInfo>) => void;
+  setAnswer: (questionId: string, optionIndex: number) => void;
   setPage: (page: number) => void;
-  setAnswer: (questionId: string, value: number) => void;
-  nextPage: () => void;
-  prevPage: () => void;
-  submitAssessment: () => AssessmentResult;
-  setAiAnalysis: (analysis: string) => void;
-  clearAssessment: () => void;
+  finish: () => void;
+  send: () => Promise<void>;
+  reset: () => void;
 }
 
 export const useAssessmentStore = create<AssessmentState>((set, get) => ({
-  currentPage: 1,
-  answers: [],
+  customer: EMPTY_CUSTOMER,
+  answers: {},
+  page: 0,
   result: null,
-  isLoading: false,
-  error: null,
+  sendStatus: 'idle',
 
-  setPage: (page) => set({ currentPage: page }),
+  setCustomer: (c) => set((s) => ({ customer: { ...s.customer, ...c } })),
+  setAnswer: (questionId, optionIndex) =>
+    set((s) => ({ answers: { ...s.answers, [questionId]: optionIndex } })),
+  setPage: (page) => set({ page }),
 
-  setAnswer: (questionId, value) => {
-    const { answers } = get();
-    const existing = answers.findIndex(a => a.questionId === questionId);
-    if (existing >= 0) {
-      const newAnswers = [...answers];
-      newAnswers[existing] = { questionId, value };
-      set({ answers: newAnswers });
-    } else {
-      set({ answers: [...answers, { questionId, value }] });
+  finish: () => {
+    set({ result: calculateScores(get().answers), sendStatus: 'idle' });
+    void get().send();
+  },
+
+  send: async () => {
+    const { customer, answers, sendStatus } = get();
+    if (sendStatus === 'sending' || sendStatus === 'sent') return;
+    set({ sendStatus: 'sending' });
+    try {
+      await submitAssessment(customer, answers);
+      set({ sendStatus: 'sent' });
+    } catch (e) {
+      console.error('Gửi kết quả thất bại:', e);
+      set({ sendStatus: 'error' });
     }
   },
 
-  nextPage: () => set(state => ({ currentPage: Math.min(state.currentPage + 1, 4) })),
-  prevPage: () => set(state => ({ currentPage: Math.max(state.currentPage - 1, 1) })),
-
-  submitAssessment: () => {
-    const { answers } = get();
-    // Import dynamically to avoid circular deps
-    const { calculateScores } = require('@/lib/scoring');
-    const scores = calculateScores(answers);
-
-    const result: AssessmentResult = {
-      id: Date.now().toString(),
-      createdAt: new Date().toISOString(),
-      ...scores,
-      answers: [...answers],
-    };
-
-    set({ result });
-    return result;
-  },
-
-  setAiAnalysis: (aiAnalysis: string) => {
-    const { result } = get();
-    if (result) {
-      set({ result: { ...result, aiAnalysis } });
-    }
-  },
-
-  clearAssessment: () => set({
-    currentPage: 1,
-    answers: [],
-    result: null,
-    error: null,
-  }),
+  reset: () => set({ customer: EMPTY_CUSTOMER, answers: {}, page: 0, result: null, sendStatus: 'idle' }),
 }));
