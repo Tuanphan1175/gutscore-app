@@ -28,7 +28,7 @@ export const ASSESSMENT_QUESTIONS: AssessmentQuestion[] = [
       { label: 'Ít hơn 3 lần/tuần', score: 0 },
       { label: '3-6 lần/tuần', score: 3 },
       { label: '1-2 lần/ngày', score: 5 },
-      { label: 'Trên 3 lần/ngày', score: 1 },
+      { label: 'Từ 3 lần/ngày trở lên', score: 1 },
     ],
   },
   {
@@ -158,7 +158,7 @@ export const ASSESSMENT_QUESTIONS: AssessmentQuestion[] = [
       { label: 'Dưới 5 tiếng', score: 0 },
       { label: '5-6 tiếng', score: 2 },
       { label: '7-8 tiếng', score: 5 },
-      { label: 'Trên 9 tiếng', score: 3 },
+      { label: 'Từ 9 tiếng trở lên', score: 3 },
     ],
   },
   {
